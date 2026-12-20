@@ -1,6 +1,6 @@
 // 냥이 점프 서비스 워커: 게임 파일을 저장해 두고 인터넷이 없어도 실행되게 함.
-// 게임을 새 버전으로 바꾸면 CACHE 이름의 숫자를 올려 주세요 (예: nyang-jump-v17).
-const CACHE = 'nyang-jump-v16';
+// 게임을 새 버전으로 바꾸면 CACHE 이름의 숫자를 올려 주세요 (예: nyang-jump-v19).
+const CACHE = 'nyang-jump-v18';
 const FILES = [
   './',
   './index.html',
