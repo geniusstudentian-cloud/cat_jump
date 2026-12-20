@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>냥이 점프 v15</title>
+<title>냥이 점프 v16</title>
 <!-- v15: PWA (앱으로 설치) -->
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1b1d3a">
@@ -29,7 +29,10 @@ const SPACE_SRC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAUEBA
 </script>
 <script>
 // ============================================================
-//  냥이 점프 v15
+//  냥이 점프 v16
+//  v16: 상점에 '아이템' 탭 (목숨 30 · 엘리베이터 100m 40 · 200m 70 코인), 게임 중 엘리베이터 버튼 3개(50/100/200m)
+//       200m부터 게임 속도가 더 빨라지지 않음 (스피드 업 구간도 안 나옴)
+//       200m부터 새 장애물: 텔레포트 가시공(세 자리를 순간이동, 나타날 자리에 미리 경고) · 펀치 장갑(벽에서 주먹이 튀어나옴)
 //  v15: 로고 + PWA(앱 설치·오프라인 실행). 첫 화면에 로고와 "앱 설치" 버튼
 //  v14: 첫 화면 오른쪽 아래에 만든 사람 표시
 //  v13: 캐릭터를 더 귀엽게 다시 그림 + 캐릭터 6종 (냥이·멍뭉이·꿀꿀이·토토·다람이·히어로 곰) 선택 화면
@@ -94,6 +97,18 @@ const MILESTONE_M = 100;   // 룰렛 간격
 const ELEVATOR_M = 50;     // 엘리베이터 이동 거리
 const ELEVATOR_TIME = 2.0;
 const INVULN_TIME = 1.5;   // 부활/엘리베이터 후 무적 시간
+// v16: 엘리베이터 종류 (50m는 룰렛에서, 100m·200m는 상점에서)
+const ELEV_KINDS = [
+  { key: 'elevator', m: 50,  time: 2.0, color: '#5aa9ff' },
+  { key: 'elev100',  m: 100, time: 2.6, color: '#3fd18b' },
+  { key: 'elev200',  m: 200, time: 3.4, color: '#ffb020' },
+];
+const SPEED_FLAT_M = 200;   // v16: 이 높이(m)부터 게임 속도가 더 빨라지지 않음
+const NEW_OBS_M = 200;      // v16: 이 높이(m)부터 텔레포트·펀치 장애물 등장
+const TELE_P = 1.6;         // 텔레포트 가시공: 한 자리에 머무는 주기 (게임 시간 초)
+const TELE_ON = 1.2;        //   그중 보이고 부딪히는 시간
+const TELE_WARN = 0.9;      //   이때부터 다음 자리에 경고 표시
+const PUNCH_WIND = 0.85, PUNCH_OUT = 1.3, PUNCH_HOLD = 1.45, PUNCH_BACK = 1.75, PUNCH_END = 2.2;   // 펀치 동작 시간표
 
 const ZONES = {
   normal:  { name: '보통',      gap: 260, speed: 1.0, horiz: false, color: '#8a5e48', banner: '' },
@@ -112,8 +127,13 @@ function saveNum(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
 let best = loadNum('nyang_best');
 let totalCoins = loadNum('nyang_coins');
 // 아이템은 판이 끝나도 남음 (모아 두었다가 다음 판에 사용 가능)
-const items = { revive: loadNum('nyang_revive'), elevator: loadNum('nyang_elevator') };
-function saveItems() { saveNum('nyang_revive', items.revive); saveNum('nyang_elevator', items.elevator); }
+const items = { revive: loadNum('nyang_revive'), elevator: loadNum('nyang_elevator'),
+  elev100: loadNum('nyang_elev100'), elev200: loadNum('nyang_elev200') };   // v16: 100m·200m 엘리베이터
+function saveItems() {
+  saveNum('nyang_revive', items.revive); saveNum('nyang_elevator', items.elevator);
+  saveNum('nyang_elev100', items.elev100); saveNum('nyang_elev200', items.elev200);
+}
+function elevTotal() { return items.elevator + items.elev100 + items.elev200; }
 // v12: v11에서 테스트용으로 받은 엘리베이터를 처음 한 번만 0개로 정리
 if (!loadNum('nyang_v12_elev_cleanup')) { items.elevator = 0; saveItems(); saveNum('nyang_v12_elev_cleanup', 1); }
 let muted = loadNum('nyang_muted') === 1;   // v7 수정: 소리 끄기 (저장됨)
@@ -136,6 +156,13 @@ function saveShop() {
     saveNum('nyang_eq_' + k, equip[k] ? 1 : 0);
   }
 }
+// v16: 코인으로 여러 번 살 수 있는 아이템 (상점 '아이템' 탭)
+const SHOP_CONSUMABLES = [
+  { key: 'revive',  name: '목숨 (부활권)',   price: 30, desc: '게임 오버 때 그 자리에서 부활' },
+  { key: 'elev100', name: '엘리베이터 100m', price: 40, desc: '게임 중 버튼 → 100m 위로' },
+  { key: 'elev200', name: '엘리베이터 200m', price: 70, desc: '게임 중 버튼 → 200m 위로' },
+];
+let shopTab = 'deco';   // 'deco' 꾸미기 | 'items' 아이템
 let shopReturn = 'title', shopMsg = { text: '', t: 0 };
 // v14: 첫 화면에 표시하는 만든 사람
 const CREDIT_TEXT = '만든 사람: 대전흥도초등학교 김이안, 김이음';
@@ -148,6 +175,7 @@ let state = 'title';   // title | playing | roulette | paused | dead
 let segments, hazards, coins, particles, floaters, nextSegY, segCount;
 let cat, camY, theta, banner, deadTimer, lastSeg, gameTime, runCoins, deathReason, tapBuffer;
 let milestones, pendingRoulette, roul, shakeT, deathY, realTime = 0;
+let newObsShown = false;   // v16
 let bankedCoins, hasJumped, runMaxY = 0, lastSky = '';   // v7 수정: 부활해도 코인 표시 유지 / 첫 점프 전 안내
 
 function newCat() {
@@ -167,7 +195,7 @@ function reset() {
   cat = newCat();
   theta = 0; banner = { text: '', t: 0 }; deadTimer = 0; tapBuffer = 0;
   milestones = 0; pendingRoulette = 0; roul = null; shakeT = 0;
-  bankedCoins = 0; hasJumped = false; runMaxY = 0; lastSky = '';
+  bankedCoins = 0; hasJumped = false; runMaxY = 0; lastSky = ''; newObsShown = false;
   buildCourse(4000);
   cat.x = wallX(cat.side, 0);
   camY = 0;
@@ -180,7 +208,8 @@ function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function lerp(a, b, t) { return a + (b - a) * t; }
 function hash(a, b) { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }
-function ramp(y) { return 1 + Math.min(0.3, y / 60000); }   // 멀리 갈수록 게임 시간이 조금씩 빨라짐
+// 멀리 갈수록 게임 시간이 조금씩 빨라짐 (v16: 200m부터는 더 빨라지지 않음)
+function ramp(y) { return 1 + Math.min(0.3, Math.min(y, SPEED_FLAT_M * PX_PER_M) / 60000); }
 function timeScale(y) { return speedAt(y) * ramp(y); }
 
 // ---------------- 효과음 (WebAudio, 파일 없이 합성) ----------------
@@ -209,7 +238,9 @@ function buildCourse(untilY) {
     else {
       const prev = segments[segments.length - 1].type;
       // v9: 100m부터는 좁은 구간이 나오지 않음
-      const pool = nextSegY >= NARROW_UNTIL_M * PX_PER_M ? RANDOM_POOL.filter(t => t !== 'narrow') : RANDOM_POOL;
+      let pool = nextSegY >= NARROW_UNTIL_M * PX_PER_M ? RANDOM_POOL.filter(t => t !== 'narrow') : RANDOM_POOL;
+      // v16: 200m부터는 '스피드 업' 구간이 나오지 않음
+      if (nextSegY >= SPEED_FLAT_M * PX_PER_M) pool = pool.filter(t => t !== 'fast');
       do { type = pick(pool); } while (type === prev);
     }
     const z = ZONES[type];
@@ -255,12 +286,22 @@ function makeObstacles(seg) {
     const comboStart = lerp(0.84, 0.68, d);   // 조합(검은 고양이 + 가시 공) 확률 16% → 32%
     const r = seg.gap < 200 ? rand(0.32, 0.84) : Math.random();
     const sz = seg.gap < 200 ? NARROW_SPIKE_SCALE : 1;   // 좁은 벽에서는 가시 공을 작게
-    if (r < 0.32) {
+    // v16: 움직이는 공은 200m 이후로 더 빨라지지 않음
+    const dSpd = Math.min(d, difficultyAt(SPEED_FLAT_M * PX_PER_M));
+    // v16: 200m부터 텔레포트 가시공 / 펀치 장갑 (전체의 약 40%)
+    if (y >= NEW_OBS_M * PX_PER_M && seg.gap >= 200 && Math.random() < 0.4) {
+      if (Math.random() < 0.5) {
+        const seq = [-0.6, 0, 0.6].sort(() => Math.random() - 0.5);
+        hazards.push({ kind: 'tele', y, r: 15, seq, phase: rand(0, TELE_P * 3) });
+      } else {
+        hazards.push({ kind: 'punch', side: pick([-1, 1]), y, r: 15, P: rand(2.3, 2.9), phase: rand(0, 3) });
+      }
+    } else if (r < 0.32) {
       hazards.push({ kind: 'wallcat', side: pick([-1, 1]), y, r: 18 });
     } else if (r < 0.62) {
       hazards.push({ kind: 'ball', f: 0, y, r: 16 * sz });
     } else if (r < comboStart || seg.gap < 200) {
-      hazards.push({ kind: 'mover', y, r: 15 * sz, freq: rand(1.6, 2.4) * (1 + 0.35 * d), phase: rand(0, Math.PI * 2) });
+      hazards.push({ kind: 'mover', y, r: 15 * sz, freq: rand(1.6, 2.4) * (1 + 0.35 * dSpd), phase: rand(0, Math.PI * 2) });
     } else {
       hazards.push({ kind: 'wallcat', side: pick([-1, 1]), y, r: 18 });
       hazards.push({ kind: 'ball', f: 0, y: y + 70, r: 16 * sz });
@@ -294,9 +335,35 @@ function wallX(side, y) { return side * (gapAt(y) / 2 - CAT_R); }
 function hazardX(h, t) {
   const half = gapAt(h.y) / 2;
   if (h.kind === 'wallcat') return h.side * (half - 16);
+  if (h.kind === 'punch') return h.side * (half + 20 - punchExt(h, t) * (gapAt(h.y) * 0.62 + 20));
   const lim = half - h.r - 4;
   if (h.kind === 'mover') return Math.sin(t * h.freq + h.phase) * lim;
+  if (h.kind === 'tele') return h.seq[teleSlot(h, t).k % 3] * lim;
   return h.f * lim;
+}
+
+// v16: 텔레포트 가시공 — k번째 자리에 TELE_ON초 보였다가 사라지고, 다음 자리에 다시 나타남
+function teleSlot(h, t) {
+  const tt = t + h.phase;
+  return { k: Math.floor(tt / TELE_P), u: tt - Math.floor(tt / TELE_P) * TELE_P };
+}
+function teleNextX(h, t) {
+  const lim = gapAt(h.y) / 2 - h.r - 4;
+  return h.seq[(teleSlot(h, t).k + 1) % 3] * lim;
+}
+// v16: 펀치 장갑이 튀어나온 정도 (0 = 벽 안, 1 = 끝까지)
+function punchPhase(h, t) { const tt = t + h.phase; return tt - Math.floor(tt / h.P) * h.P; }
+function punchExt(h, t) {
+  const u = punchPhase(h, t);
+  if (u < PUNCH_OUT) return 0;
+  if (u < PUNCH_HOLD) { const p = (u - PUNCH_OUT) / (PUNCH_HOLD - PUNCH_OUT); return 1 - (1 - p) * (1 - p); }
+  if (u < PUNCH_BACK) return 1;
+  if (u < PUNCH_END) return 1 - (u - PUNCH_BACK) / (PUNCH_END - PUNCH_BACK);
+  return 0;
+}
+function hazardSolid(h, t) {
+  if (h.kind === 'tele') return teleSlot(h, t).u < TELE_ON;
+  return true;
 }
 
 // ---------------- 고양이 움직임 (게임과 테스트 봇이 같이 사용) ----------------
@@ -365,11 +432,21 @@ function collides(c, t) {
   if (c.invuln > 0 || c.elev) return false;
   for (const h of hazards) {
     if (Math.abs(h.y - c.y) > 60) continue;
+    if (!hazardSolid(h, t)) continue;   // v16: 사라진 텔레포트 공은 안 부딪힘
+    if (h.kind === 'punch') {
+      // v16: 장갑이 아주 빨라서 한 프레임에 고양이를 지나칠 수 있음 → 벽에서 장갑까지의 용수철 팔도 부딪힘
+      const gx = hazardX(h, t), wx = h.side * gapAt(h.y) / 2, ddy = h.y - c.y;
+      if (h.side * (wx - gx) > 0) {
+        const px = clamp(c.x, Math.min(gx, wx), Math.max(gx, wx));
+        const ar = 6 + HIT_R;
+        if ((px - c.x) ** 2 + ddy * ddy < ar * ar) return h;
+      }
+    }
     const dx = hazardX(h, t) - c.x, dy = h.y - c.y;
     const rr = h.r + HIT_R;
-    if (dx * dx + dy * dy < rr * rr) return true;
+    if (dx * dx + dy * dy < rr * rr) return h;   // v16: 부딪힌 장애물을 돌려줌 (펀치면 '퍽!')
   }
-  return false;
+  return null;
 }
 
 function clearAround(y, below, above) {
@@ -377,7 +454,12 @@ function clearAround(y, below, above) {
 }
 
 // ---------------- 버튼 영역 ----------------
-const BTN_ELEV = { x: W - 86, y: H - 118, w: 72, h: 72 };
+// v16: 엘리베이터 버튼 (오른쪽 아래에 가로로, 오른쪽부터 50m · 100m · 200m). 가진 것만 빈칸 없이 나란히
+function elevBtn(i) {
+  let slot = 0;
+  for (let j = 0; j < i; j++) if (items[ELEV_KINDS[j].key] > 0) slot++;
+  return { x: W - 80 - slot * 72, y: H - 112, w: 66, h: 60 };
+}
 const BTN_REVIVE = { x: W / 2 - 120, y: H * 0.58, w: 240, h: 56 };
 const BTN_RESTART = { x: W / 2 - 120, y: H * 0.58 + 70, w: 240, h: 48 };
 // v9: 시작 화면 / 게임 오버 / 상점 버튼
@@ -388,10 +470,11 @@ const CH_W = 124, CH_H = 196;
 function charCardRect(i) { return { x: 14 + (i % 3) * (CH_W + 10), y: 128 + Math.floor(i / 3) * (CH_H + 12), w: CH_W, h: CH_H }; }
 const BTN_GO_SHOP = { x: W / 2 - 120, y: H * 0.58 + 130, w: 240, h: 42 };
 const BTN_BACK = { x: W / 2 - 95, y: H - 82, w: 190, h: 46 };
-// v10: 상점 카드 2 x 2
-const CARD_W = 186, CARD_H = 236;
-function cardRect(i) { return { x: 16 + (i % 2) * (CARD_W + 16), y: 138 + Math.floor(i / 2) * (CARD_H + 14), w: CARD_W, h: CARD_H }; }
-function shopBtnRect(i) { const c = cardRect(i); return { x: c.x + 16, y: c.y + c.h - 48, w: c.w - 32, h: 38 }; }
+// v10: 상점 카드 2 x 2 (v16: 위에 탭이 생겨서 카드를 조금 낮춤)
+const CARD_W = 186, CARD_H = 214;
+function cardRect(i) { return { x: 16 + (i % 2) * (CARD_W + 16), y: 186 + Math.floor(i / 2) * (CARD_H + 12), w: CARD_W, h: CARD_H }; }
+function shopBtnRect(i) { const c = cardRect(i); return { x: c.x + 16, y: c.y + c.h - 44, w: c.w - 32, h: 36 }; }
+const TAB_DECO = { x: 16, y: 142, w: 186, h: 36 }, TAB_ITEMS = { x: 218, y: 142, w: 186, h: 36 };   // v16
 const BTN_PAUSE = { x: W - 92, y: 50, w: 36, h: 30 };   // v7 수정: 일시정지 / 소리 버튼
 const BTN_MUTE = { x: W - 48, y: 50, w: 36, h: 30 };
 function inRect(p, r) { return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; }
@@ -418,10 +501,13 @@ function tapJump() {
   }
 }
 
-function useElevator() {
-  if (state !== 'playing' || items.elevator <= 0 || cat.elev) return;
-  items.elevator--; saveItems();
-  cat.elev = { from: cat.y, to: cat.y + ELEVATOR_M * PX_PER_M, t: 0, x0: cat.x };
+// v16: i = 0(50m) / 1(100m) / 2(200m). i를 안 주면 가진 것 중 가장 짧은 것
+function useElevator(i) {
+  if (i === undefined) i = ELEV_KINDS.findIndex(k => items[k.key] > 0);
+  const k = ELEV_KINDS[i];
+  if (state !== 'playing' || !k || items[k.key] <= 0 || cat.elev) return;
+  items[k.key]--; saveItems();
+  cat.elev = { from: cat.y, to: cat.y + k.m * PX_PER_M, t: 0, x0: cat.x, m: k.m, dur: k.time };
   cat.air = false; cat.arc = null; cat.jumps = 0; cat.idle = 0; cat.slideV = 0;
   beep(440, 0.15, 'sine', 0.05, 880);
 }
@@ -439,8 +525,25 @@ function revive() {
   beep(523, 0.12, 'triangle', 0.06); setTimeout(() => beep(784, 0.2, 'triangle', 0.06), 120);
 }
 
-function openShop(from) { shopReturn = from; state = 'shop'; beep(700, 0.06); }
+function openShop(from) {
+  shopReturn = from; state = 'shop';
+  if (from === 'dead') shopTab = 'items';   // v16: 게임 오버에서 오면 바로 목숨을 살 수 있게
+  beep(700, 0.06);
+}
 function closeShop() { state = shopReturn; }
+// v16: 목숨·엘리베이터 사기 (여러 개 살 수 있음)
+function buyConsumable(i) {
+  const it = SHOP_CONSUMABLES[i];
+  if (totalCoins < it.price) {
+    shopMsg = { text: '코인이 ' + (it.price - totalCoins) + '개 부족해요', t: 1.6 };
+    beep(200, 0.15, 'square', 0.04);
+    return;
+  }
+  totalCoins -= it.price; saveNum('nyang_coins', totalCoins);
+  items[it.key]++; saveItems();
+  shopMsg = { text: it.name + ' +1!', t: 1.6 };
+  beep(880, 0.1, 'triangle', 0.06); setTimeout(() => beep(1320, 0.2, 'triangle', 0.06), 100);
+}
 function shopAction(i) {
   const it = SHOP_ITEMS[i];
   if (!owned[it.key]) {
@@ -476,6 +579,9 @@ function onPointer(p) {
   }
   if (state === 'shop') {
     if (inRect(p, BTN_BACK)) closeShop();
+    else if (inRect(p, TAB_DECO)) { shopTab = 'deco'; beep(760, 0.05); }
+    else if (inRect(p, TAB_ITEMS)) { shopTab = 'items'; beep(760, 0.05); }
+    else if (shopTab === 'items') { for (let i = 0; i < SHOP_CONSUMABLES.length; i++) if (inRect(p, shopBtnRect(i))) buyConsumable(i); }
     else for (let i = 0; i < SHOP_ITEMS.length; i++) if (inRect(p, shopBtnRect(i))) shopAction(i);
     return;
   }
@@ -499,7 +605,8 @@ function onPointer(p) {
   }
   if (state === 'playing') {
     if (inRect(p, BTN_PAUSE)) { state = 'paused'; return; }
-    if (inRect(p, BTN_ELEV)) { useElevator(); return; }
+    // 숨겨진(0개) 버튼 자리를 누르면 그냥 점프
+    for (let i = 0; i < ELEV_KINDS.length; i++) if (items[ELEV_KINDS[i].key] > 0 && inRect(p, elevBtn(i))) { useElevator(i); return; }
     tapJump();
   }
 }
@@ -511,6 +618,9 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (state !== 'dead' && state !== 'title' && state !== 'shop' && state !== 'chars') onPointer({ x: -1, y: -1 });
   } else if (e.code === 'KeyE') useElevator();
+  else if (e.code === 'Digit1') useElevator(0);   // v16: 1·2·3 = 50·100·200m 엘리베이터
+  else if (e.code === 'Digit2') useElevator(1);
+  else if (e.code === 'Digit3') useElevator(2);
   else if (e.code === 'KeyP' || e.code === 'Escape') { if (state === 'playing') state = 'paused'; else if (state === 'paused') resumePlay(); }
   else if (e.code === 'KeyM') { muted = !muted; saveNum('nyang_muted', muted ? 1 : 0); }
   else if (e.code === 'KeyR' && state === 'dead' && deadTimer > 0.6) revive();
@@ -607,7 +717,7 @@ function update(dt) {
       // 엘리베이터: 무적 상태로 50m 상승
       const e = cat.elev;
       e.t += dt;
-      const p = Math.min(1, e.t / ELEVATOR_TIME);
+      const p = Math.min(1, e.t / e.dur);
       const s = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
       cat.y = lerp(e.from, e.to, s);
       cat.x = lerp(e.x0, 0, Math.min(1, p * 4));
@@ -618,7 +728,7 @@ function update(dt) {
         cat.invuln = 1.0;
         clearAround(cat.y, 150, 260);
         beep(1046, 0.3, 'sine', 0.05);
-        floatText(0, cat.y + 40, '+' + ELEVATOR_M + 'm!', '#9fe3ff');
+        floatText(0, cat.y + 40, '+' + e.m + 'm!', '#9fe3ff');
       }
     } else {
       const wdt = dt * timeScale(cat.y);
@@ -647,8 +757,13 @@ function update(dt) {
         die('fall');
         shakeT = 0.45;
         beep(90, 0.3, 'square', 0.07, 40);
-      } else if (collides(cat, gameTime)) {
-        die('hit');
+      } else {
+        const hit = collides(cat, gameTime);
+        if (hit) {
+          if (hit.kind === 'punch') floatText(cat.x, cat.y + 30, '퍽!', '#ff6b6b');   // v16
+          if (hit.kind === 'tele') floatText(cat.x, cat.y + 30, '앗!', '#d58bff');
+          die('hit');
+        }
       }
     }
 
@@ -671,6 +786,11 @@ function update(dt) {
       // v10: 하늘이 바뀌면 알림 (노을 / 밤하늘 / 우주)
       const skyNow = skyNameAt(cat.y / PX_PER_M);
       if (skyNow !== lastSky) { if (lastSky) banner = { text: '🌅 ' + skyNow + ' 도착!', t: 1.6 }; lastSky = skyNow; }
+      // v16: 200m에서 새 장애물 안내 (한 판에 한 번)
+      if (!newObsShown && cat.y >= (NEW_OBS_M - 8) * PX_PER_M) {
+        newObsShown = true;
+        banner = { text: '⚠ 새 장애물! 텔레포트 · 펀치', t: 2.4, color: '#7a2f9e' };
+      }
 
       // 100m마다 룰렛
       const reached = Math.floor(cat.y / (MILESTONE_M * PX_PER_M));
@@ -927,6 +1047,8 @@ function drawWorld() {
     if (!inView(h.y)) continue;
     const x = hazardX(h, gameTime);
     if (h.kind === 'wallcat') drawWallCat(x, ly(h.y), h.side);
+    else if (h.kind === 'tele') drawTele(h, ly(h.y));     // v16
+    else if (h.kind === 'punch') drawPunch(h, ly(h.y));   // v16
     else {
       if (h.kind === 'mover') {
         for (let i = 1; i <= 3; i++) {
@@ -999,6 +1121,116 @@ function drawSpikeBall(x, y, r) {
   ctx.beginPath(); ctx.arc(x - 5 * e, y - e, 3.2 * e, 0, Math.PI * 2); ctx.arc(x + 5 * e, y - e, 3.2 * e, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#300';
   ctx.beginPath(); ctx.arc(x - 5 * e, y, 1.6 * e, 0, Math.PI * 2); ctx.arc(x + 5 * e, y, 1.6 * e, 0, Math.PI * 2); ctx.fill();
+}
+
+// v16: 텔레포트 가시공 — 보라색 소용돌이 공. 다음에 나타날 자리에 점선 경고 고리
+function drawTele(h, y) {
+  const { k, u } = teleSlot(h, gameTime);
+  const lim = gapAt(h.y) / 2 - h.r - 4;
+  // 세 자리 표시 (어디로 순간이동하는지 미리 알 수 있게)
+  for (const f of h.seq) {
+    ctx.fillStyle = 'rgba(200,140,255,0.25)';
+    ctx.beginPath(); ctx.arc(f * lim, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  // 다음 자리 경고
+  if (u >= TELE_WARN) {
+    const nx = teleNextX(h, gameTime);
+    const p = (u - TELE_WARN) / (TELE_P - TELE_WARN);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,120,220,${0.45 + 0.45 * Math.sin(realTime * 18)})`;
+    ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -realTime * 30;
+    ctx.beginPath(); ctx.arc(nx, y, h.r * (2.2 - p * 1.0), 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd0f4'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('!', nx, y + 5);
+    ctx.restore();
+  }
+  // 공 (나타날 때 커지고 사라질 때 작아짐)
+  let s = 0;
+  if (u < 0.12) s = u / 0.12;
+  else if (u < TELE_ON) s = 1;
+  else if (u < TELE_ON + 0.15) s = 1 - (u - TELE_ON) / 0.15;
+  if (s <= 0) return;
+  const x = h.seq[k % 3] * lim, r = h.r * s;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = u >= TELE_ON ? 0.6 : 1;
+  ctx.fillStyle = 'rgba(190,110,255,0.3)';
+  ctx.beginPath(); ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(-gameTime * 3);
+  ctx.fillStyle = '#5b2a9e';
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, rr = i % 2 === 0 ? r * 1.4 : r * 0.95;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#b06cff';
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#f0d6ff'; ctx.lineWidth = 2;   // 소용돌이
+  ctx.beginPath();
+  for (let i = 0; i <= 24; i++) {
+    const a = i * 0.45, rr = (i / 24) * r * 0.85;
+    if (i === 0) ctx.moveTo(0, 0); else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.stroke();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+  // 반짝이
+  if (s === 1) for (let i = 0; i < 3; i++) {
+    const a = realTime * 4 + i * 2.1;
+    drawSparkle(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 1.6, 2.5, 0.8);
+  }
+}
+
+// v16: 펀치 장갑 — 벽에 붙은 상자에서 용수철 팔 끝의 빨간 권투 장갑이 튀어나옴
+function drawPunch(h, y) {
+  const half = gapAt(h.y) / 2, sd = h.side;
+  const u = punchPhase(h, gameTime);
+  const winding = u >= PUNCH_WIND && u < PUNCH_OUT;
+  const shake = winding ? Math.sin(realTime * 60) * 2.5 : 0;
+  const gx = hazardX(h, gameTime) + shake * sd;
+  const wx = sd * half;   // 벽 표면
+  // 용수철 팔
+  const len = Math.abs(gx - wx);
+  if (len > 2 && sd * (wx - gx) > 0) {
+    ctx.strokeStyle = '#c9ccd6'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(wx, y);
+    const n = Math.max(3, Math.floor(len / 12));
+    for (let i = 1; i <= n; i++) ctx.lineTo(wx + (gx - wx) * i / n, y + (i % 2 ? -7 : 7) * (i === n ? 0 : 1));
+    ctx.stroke();
+  }
+  // 벽에 붙은 상자
+  ctx.fillStyle = '#4a4f63';
+  roundRect(wx + (sd > 0 ? -2 : -18), y - 20, 20, 40, 5); ctx.fill();
+  ctx.fillStyle = winding ? '#ff4d4d' : '#ffcc33';
+  ctx.beginPath(); ctx.arc(wx + sd * 8, y - 12, 3, 0, Math.PI * 2); ctx.fill();
+  // 장갑
+  ctx.save();
+  ctx.translate(gx, y);
+  ctx.scale(-sd, 1);   // 주먹이 가운데(벽 반대쪽)를 향함
+  ctx.fillStyle = '#fff';
+  roundRect(6, -10, 12, 20, 4); ctx.fill();          // 손목 띠
+  ctx.fillStyle = '#e8323c';
+  ctx.beginPath(); ctx.ellipse(-3, 0, 15, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(2, 10, 8, 6, 0.4, 0, Math.PI * 2); ctx.fill();   // 엄지
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath(); ctx.ellipse(-8, -6, 5, 3.5, -0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#9e1b24'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-12, -4); ctx.lineTo(-12, 6); ctx.stroke();
+  ctx.restore();
+  // 펀치 직전 경고
+  if (winding) {
+    ctx.fillStyle = '#ff4d4d'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    ctx.strokeText('!', gx - sd * 6, y - 22); ctx.fillText('!', gx - sd * 6, y - 22);
+  }
+  // 뻗을 때 바람 줄
+  const e = punchExt(h, gameTime);
+  if (e > 0.2 && u < PUNCH_BACK) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2;
+    for (const dy of [-10, 0, 10]) { ctx.beginPath(); ctx.moveTo(gx + sd * 20, y + dy); ctx.lineTo(gx + sd * 34, y + dy); ctx.stroke(); }
+  }
 }
 
 function drawCoin(x, y, ct) {
@@ -1667,9 +1899,9 @@ function drawTicketIcon(x, y, s) {
   ctx.beginPath(); ctx.arc(-3, -1, 3.2, Math.PI, 0); ctx.arc(3, -1, 3.2, Math.PI, 0); ctx.lineTo(0, 6); ctx.closePath(); ctx.fill();
   ctx.restore();
 }
-function drawElevIcon(x, y, s) {
+function drawElevIcon(x, y, s, color) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = '#5aa9ff';
+  ctx.fillStyle = color || '#5aa9ff';
   roundRect(-11, -13, 22, 26, 4); ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(7, 1); ctx.lineTo(2.5, 1); ctx.lineTo(2.5, 8); ctx.lineTo(-2.5, 8); ctx.lineTo(-2.5, 1); ctx.lineTo(-7, 1); ctx.closePath(); ctx.fill();
@@ -1706,7 +1938,7 @@ function drawHUD() {
   drawElevIcon(30, 64, 0.8);
   ctx.fillStyle = '#fff';
   ctx.fillText('x' + items.revive, 46, 35);
-  ctx.fillText('x' + items.elevator, 46, 69);
+  ctx.fillText('x' + elevTotal(), 46, 69);   // v16: 엘리베이터는 모두 합친 개수
 
   // 일시정지 / 소리 버튼 (v7)
   for (const [b, label] of [[BTN_PAUSE, 'Ⅱ'], [BTN_MUTE, muted ? '🔇' : '🔊']]) {
@@ -1739,23 +1971,27 @@ function drawHUD() {
   ctx.textAlign = 'center';
   ctx.fillText('다음 룰렛 ' + next + 'm', W / 2, 86);
 
-  // 엘리베이터 버튼 (오른쪽 아래)
-  const on = items.elevator > 0 && !cat.elev && state === 'playing';
-  ctx.globalAlpha = on ? 1 : 0.45;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  roundRect(BTN_ELEV.x, BTN_ELEV.y, BTN_ELEV.w, BTN_ELEV.h, 16); ctx.fill();
-  ctx.strokeStyle = on ? '#9fe3ff' : 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2.5; ctx.stroke();
-  drawElevIcon(BTN_ELEV.x + BTN_ELEV.w / 2, BTN_ELEV.y + 30, 1.3);
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('+' + ELEVATOR_M + 'm', BTN_ELEV.x + BTN_ELEV.w / 2, BTN_ELEV.y + 64);
-  // 개수 뱃지
-  ctx.fillStyle = '#ff5470';
-  ctx.beginPath(); ctx.arc(BTN_ELEV.x + BTN_ELEV.w - 4, BTN_ELEV.y + 4, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 12px sans-serif';
-  ctx.fillText(String(items.elevator), BTN_ELEV.x + BTN_ELEV.w - 4, BTN_ELEV.y + 8);
-  ctx.globalAlpha = 1;
+  // 엘리베이터 버튼 (오른쪽 아래, v16: 50m · 100m · 200m). 가진 게 없는 버튼은 숨김
+  ELEV_KINDS.forEach((k, i) => {
+    const n = items[k.key];
+    if (n <= 0) return;
+    const b = elevBtn(i);
+    const on = !cat.elev && state === 'playing';
+    ctx.globalAlpha = on ? 1 : 0.45;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
+    ctx.strokeStyle = on ? k.color : 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2.5; ctx.stroke();
+    drawElevIcon(b.x + b.w / 2, b.y + 24, 1.1, k.color);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('+' + k.m + 'm', b.x + b.w / 2, b.y + 53);
+    // 개수 뱃지
+    ctx.fillStyle = '#ff5470';
+    ctx.beginPath(); ctx.arc(b.x + b.w - 4, b.y + 4, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(String(n), b.x + b.w - 4, b.y + 8);
+    ctx.globalAlpha = 1;
+  });
 
   // 기능 확인용 정보 (왼쪽 아래)
   const seg = segments[segIndexAt(cat.y)];
@@ -1869,7 +2105,7 @@ function render() {
       '공중에서 탭: 더블 · 트리플 점프',
       '1초 멈추면 미끄러져요! 떨어질 때 탭하면 살아요',
       '100m마다 룰렛: 부활권 / 엘리베이터',
-      '보유: 부활권 ' + items.revive + '  엘리베이터 ' + items.elevator,
+      '보유: 목숨 ' + items.revive + '  엘리베이터 ' + elevTotal(),
       '최고 기록 ' + best + 'm  ·  총 코인 ' + totalCoins], H * 0.24);
     // v15: 로고
     ctx.save();
@@ -1908,9 +2144,9 @@ function render() {
     const m = Math.floor(deathY / PX_PER_M);
     drawOverlay(deathReason === 'fall' ? '바닥에 쿵!' : '게임 오버',
       [m + ' m', '최고 기록 ' + best + ' m', '이번 판 +' + runCoins + ' 코인  ·  총 ' + totalCoins], H * 0.3);
-    drawButton(BTN_REVIVE, '부활하기 (부활권 ' + items.revive + '개)', '#e0567f', items.revive > 0);
+    drawButton(BTN_REVIVE, '부활하기 (목숨 ' + items.revive + '개)', '#e0567f', items.revive > 0);
     drawButton(BTN_RESTART, '🏠 홈으로', '#5a5f80', true);
-    drawButton(BTN_GO_SHOP, '🛍 코인 상점', '#8e44c9', true);
+    drawButton(BTN_GO_SHOP, items.revive > 0 ? '🛍 코인 상점' : '🛍 목숨 사러 가기', '#8e44c9', true);
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = '13px sans-serif';
     ctx.fillText('키보드: R 부활 · Enter 홈으로', W / 2, BTN_GO_SHOP.y + BTN_GO_SHOP.h + 24);
@@ -1954,6 +2190,95 @@ function drawShop() {
   });
   ctx.textAlign = 'center';
 
+  // v16: 탭 (꾸미기 / 아이템)
+  for (const [r, key, label] of [[TAB_DECO, 'deco', '👕 꾸미기'], [TAB_ITEMS, 'items', '🎒 아이템']]) {
+    const on = shopTab === key;
+    ctx.fillStyle = on ? '#ffd36b' : 'rgba(255,255,255,0.14)';
+    roundRect(r.x, r.y, r.w, r.h, 18); ctx.fill();
+    ctx.strokeStyle = on ? '#fff3c4' : 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = on ? '#4a2a00' : '#fff';
+    ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(label, r.x + r.w / 2, r.y + 24);
+  }
+  if (shopTab === 'items') drawShopItems();
+  else drawShopDeco();
+
+  if (shopMsg.t > 0) {
+    ctx.globalAlpha = Math.min(1, shopMsg.t / 0.3);
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    roundRect(W / 2 - 130, 76, 260, 34, 17); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(shopMsg.text, W / 2, 99);
+    ctx.globalAlpha = 1;
+  }
+  drawButton(BTN_BACK, '← 돌아가기', '#5a5f80', true);
+}
+
+// v16: 상점 '아이템' 탭 — 목숨 / 엘리베이터 100m / 200m + 내 가방
+function drawShopItems() {
+  const COLS = { revive: ['#ff8fb1', '#c2185b'], elev100: ['#5fe0a5', '#16825a'], elev200: ['#ffc560', '#d9750b'] };
+  SHOP_CONSUMABLES.forEach((it, i) => {
+    const c = cardRect(i);
+    const cg = ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h);
+    cg.addColorStop(0, COLS[it.key][0]); cg.addColorStop(1, COLS[it.key][1]);
+    ctx.fillStyle = cg;
+    roundRect(c.x, c.y, c.w, c.h, 20); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2.5; ctx.stroke();
+    // 그림
+    const cx = c.x + c.w / 2, cy = c.y + 62;
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI * 2); ctx.fill();
+    const bob = Math.sin(realTime * 3 + i) * 3;
+    if (it.key === 'revive') {
+      drawTicketIcon(cx, cy - 6 + bob, 2.4);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('+1 목숨', cx, cy + 34);
+    } else {
+      const k = ELEV_KINDS.find(e => e.key === it.key);
+      drawElevIcon(cx, cy - 8 + bob, 2.0, shade(k.color, 0.55));   // 카드 색보다 진하게 (잘 보이게)
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeText(k.m + 'm', cx, cy + 38); ctx.fillStyle = '#fff'; ctx.fillText(k.m + 'm', cx, cy + 38);
+    }
+    // 이름 · 설명 · 가격 · 보유 개수
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(it.name, cx, c.y + 126);
+    ctx.font = '11px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText(it.desc, cx, c.y + 143);
+    drawCoinIcon(cx - 44, c.y + 156, 7);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(String(it.price), cx - 34, c.y + 161);
+    ctx.textAlign = 'right'; ctx.fillStyle = '#fff6d6';
+    ctx.fillText('보유 ' + items[it.key], cx + 52, c.y + 161);
+    ctx.textAlign = 'center';
+    drawButton(shopBtnRect(i), '구매하기', '#2ecc71', totalCoins >= it.price);
+  });
+  // 4번째 칸: 내 가방
+  const c = cardRect(3);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  roundRect(c.x, c.y, c.w, c.h, 20); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffd36b'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('🎒 내 가방', c.x + c.w / 2, c.y + 32);
+  const rows = [['revive', '목숨'], ['elevator', '엘리베이터 50m'], ['elev100', '엘리베이터 100m'], ['elev200', '엘리베이터 200m']];
+  rows.forEach(([key, name], j) => {
+    const y = c.y + 62 + j * 34;
+    if (key === 'revive') drawTicketIcon(c.x + 26, y - 5, 0.8);
+    else drawElevIcon(c.x + 26, y - 5, 0.75, ELEV_KINDS.find(e => e.key === key).color);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = '13px sans-serif';
+    ctx.fillText(name, c.x + 44, y);
+    ctx.textAlign = 'right'; ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('x' + items[key], c.x + c.w - 16, y);
+  });
+  ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '11px sans-serif';
+  ctx.fillText('50m 엘리베이터는 룰렛에서!', c.x + c.w / 2, c.y + c.h - 14);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '12px sans-serif';
+  ctx.fillText('목숨: 게임 오버 때 · 엘리베이터: 게임 중 오른쪽 아래', W / 2, 646);
+}
+
+// 상점 '꾸미기' 탭 (v9~v15 상점)
+function drawShopDeco() {
   const CARD_COL = {
     shoes:  ['#ff8a65', '#e8323c'],
     outfit: ['#ff7ac8', '#b46bff', '#6a5cff'],
@@ -1983,10 +2308,10 @@ function drawShop() {
     }
     // 미리보기: 이 아이템만 착용한 고양이 (무엇인지 잘 보이게)
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.beginPath(); ctx.arc(c.x + c.w / 2, c.y + 90, 58, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.x + c.w / 2, c.y + 72, 48, 0, Math.PI * 2); ctx.fill();
     ctx.save();
-    ctx.translate(c.x + c.w / 2 - 6, c.y + 92 + Math.sin(realTime * 3 + i) * 2);
-    ctx.scale(1.6, 1.6);
+    ctx.translate(c.x + c.w / 2 - 6, c.y + 74 + Math.sin(realTime * 3 + i) * 2);
+    ctx.scale(1.35, 1.35);
     const look = { blink: Math.sin(realTime * 1.3 + i) > 0.97 };
     look[it.key] = true;
     look.char = selChar;
@@ -1996,14 +2321,14 @@ function drawShop() {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 18px sans-serif';
-    ctx.fillText(it.name, c.x + c.w / 2, c.y + 168);
+    ctx.fillText(it.name, c.x + c.w / 2, c.y + 148);
     if (owned[it.key]) {
       ctx.font = 'bold 14px sans-serif'; ctx.fillStyle = '#d6ffe0';
-      ctx.fillText('보유 중', c.x + c.w / 2, c.y + 188);
+      ctx.fillText('보유 중', c.x + c.w / 2, c.y + 166);
     } else {
-      drawCoinIcon(c.x + c.w / 2 - 16, c.y + 183, 8);
+      drawCoinIcon(c.x + c.w / 2 - 16, c.y + 161, 8);
       ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText(String(it.price), c.x + c.w / 2 - 4, c.y + 189);
+      ctx.fillText(String(it.price), c.x + c.w / 2 - 4, c.y + 167);
       ctx.textAlign = 'center';
     }
     // 버튼
@@ -2016,17 +2341,7 @@ function drawShop() {
     ctx.textAlign = 'center';
   }
   ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '12px sans-serif';
-  ctx.fillText('착용 중인 아이템을 한 번 더 누르면 벗어요', W / 2, 643);
-
-  if (shopMsg.t > 0) {
-    ctx.globalAlpha = Math.min(1, shopMsg.t / 0.3);
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    roundRect(W / 2 - 130, 76, 260, 34, 17); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(shopMsg.text, W / 2, 99);
-    ctx.globalAlpha = 1;
-  }
-  drawButton(BTN_BACK, '← 돌아가기', '#5a5f80', true);
+  ctx.fillText('착용 중인 아이템을 한 번 더 누르면 벗어요', W / 2, 646);
 }
 
 // ---------------- 캐릭터 선택 화면 (v13) ----------------
