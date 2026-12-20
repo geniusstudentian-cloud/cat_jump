@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>냥이 점프 v19</title>
+<title>냥이 점프 v20</title>
 <!-- v15: PWA (앱으로 설치) -->
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1b1d3a">
@@ -107,7 +107,8 @@ const BRICK_SRC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAUEBA
 </script>
 <script>
 // ============================================================
-//  냥이 점프 v19
+//  냥이 점프 v20
+//  v20: 하는 방법 화면(처음엔 자동) · 캐릭터 사진/그림 고르기 · 매일 선물(7일 연속 보너스) · 업적 12개(달성하면 코인)
 //  v19: 캐릭터 머리를 실제 동물 사진으로 (배경을 빼고 모양대로 오림, 사진은 모두 CC0 — 맨 아래 '사진 출처')
 //       양옆 벽을 실사 벽돌로 (ambientCG Bricks085, CC0). 구간 색은 벽돌 위에 살짝 덧칠해서 그대로 구분됨
 //  v18: 히어로 곰을 빼고 호랑이(어흥이) 추가. 상점을 신발 · 옷 · 칼 · 모자 · 아이템 탭으로 나눔 (종류마다 하나만 착용)
@@ -599,7 +600,8 @@ const BTN_PAUSE_HOME = { x: W / 2 - 90, y: H * 0.56, w: 180, h: 48 };   // v19: 
 const BTN_START = { x: W / 2 - 115, y: H * 0.70, w: 230, h: 54 };
 const BTN_SHOP = { x: W / 2 - 115, y: H * 0.70 + 66, w: 111, h: 46 };
 const BTN_CHARS = { x: W / 2 + 4, y: H * 0.70 + 66, w: 111, h: 46 };   // v13: 캐릭터 선택
-const BTN_RANK = { x: W / 2 - 115, y: H * 0.70 + 122, w: 230, h: 42 };  // v17: 리더보드
+const BTN_RANK = { x: W / 2 - 115, y: H * 0.70 + 122, w: 111, h: 42 };  // v17: 리더보드 (v20: 반으로)
+const BTN_ACH = { x: W / 2 + 4, y: H * 0.70 + 122, w: 111, h: 42 };    // v20: 업적
 const CH_W = 124, CH_H = 196;
 function charCardRect(i) { return { x: 14 + (i % 3) * (CH_W + 10), y: 128 + Math.floor(i / 3) * (CH_H + 12), w: CH_W, h: CH_H }; }
 const BTN_GO_SHOP = { x: W / 2 - 120, y: H * 0.58 + 130, w: 240, h: 42 };
@@ -621,7 +623,7 @@ function toGame(e) {
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
 }
 
-function startGame() { reset(); runId = Date.now() + '-' + Math.random().toString(36).slice(2, 8); lbResult = null; state = 'playing'; beep(660, 0.08); }
+function startGame() { notePlayedChar(); reset(); runId = Date.now() + '-' + Math.random().toString(36).slice(2, 8); lbResult = null; state = 'playing'; beep(660, 0.08); }
 // v19: 일시정지에서 그만두기. 그때까지 올라간 높이는 최고 기록 · 리더보드에 남김
 function quitRun() {
   const m = runBestM();
@@ -635,6 +637,7 @@ function tapJump() {
   if (n) {
     hasJumped = true;
     puff(cat.x, cat.y, n === 1 ? 6 : 10, n === 1 ? null : (n === 2 ? '#9fe3ff' : '#ffd34d'));
+    if (n === 3) unlockAch('triple');   // v20
     if (n > 1) rings.push({ x: cat.x, y: cat.y, t: 0, color: n === 2 ? '#9fe3ff' : '#ffd34d' });
     if (equipSel.outfit === 'dress' && isOwned('outfit', 'dress')) { puff(cat.x, cat.y, 6, '#ffe58a'); puff(cat.x, cat.y, 4, '#ff9ad5'); }   // v9: 드레스 반짝이 꼬리
     beep(n === 1 ? 520 : n === 2 ? 700 : 900, 0.1, 'square', 0.035, n === 1 ? 780 : n === 2 ? 1000 : 1300);
@@ -681,7 +684,7 @@ function buyConsumable(i) {
     beep(200, 0.15, 'square', 0.04);
     return;
   }
-  totalCoins -= it.price; saveNum('nyang_coins', totalCoins);
+  totalCoins -= it.price; saveNum('nyang_coins', totalCoins); unlockAch('shop');
   items[it.key]++; saveItems();
   shopMsg = { text: it.name + ' +1!', t: 1.6 };
   beep(880, 0.1, 'triangle', 0.06); setTimeout(() => beep(1320, 0.2, 'triangle', 0.06), 100);
@@ -696,7 +699,7 @@ function shopAction(catKey, i) {
       beep(200, 0.15, 'square', 0.04);
       return;
     }
-    totalCoins -= it.price; saveNum('nyang_coins', totalCoins);
+    totalCoins -= it.price; saveNum('nyang_coins', totalCoins); unlockAch('shop');
     ownedItems.push(catKey + ':' + it.id); equipSel[catKey] = it.id; saveShop();
     shopMsg = { text: it.name + ' 구매 완료!', t: 1.6 };
     beep(880, 0.1, 'triangle', 0.06); setTimeout(() => beep(1320, 0.2, 'triangle', 0.06), 100);
@@ -707,12 +710,16 @@ function shopAction(catKey, i) {
 }
 
 function onPointer(p) {
+  if (state === 'help') { if (inRect(p, BTN_BACK)) closeHelp(); return; }   // v20
+  if (state === 'ach') { if (inRect(p, BTN_BACK)) { state = 'title'; beep(500, 0.05); } return; }
+  if (state === 'daily') { if (inRect(p, BTN_DAILY)) claimDaily(); return; }
   if (state !== 'title' && state !== 'shop' && state !== 'chars' && state !== 'rank' && inRect(p, BTN_MUTE)) {
     muted = !muted; saveNum('nyang_muted', muted ? 1 : 0); return;
   }
   if (state === 'rank') { if (inRect(p, BTN_BACK)) state = 'title'; return; }   // v17: 리더보드 화면
   if (state === 'chars') {   // v13: 캐릭터 선택
     if (inRect(p, BTN_BACK)) { state = 'title'; return; }
+    if (inRect(p, BTN_STYLE)) { toggleCharStyle(); return; }   // v20
     CHARACTERS.forEach((c, i) => {
       if (inRect(p, charCardRect(i))) {
         selChar = c.key;
@@ -741,6 +748,8 @@ function onPointer(p) {
   // v10: 홈 화면에서는 '게임 시작' 버튼으로만 시작 (아무 데나 눌러서 바로 시작되지 않게)
   if (state === 'title') {
     if (canShowInstall() && inRect(p, BTN_INSTALL)) { doInstall(); return; }
+    if (inRect(p, BTN_HELP)) { openHelp(); return; }   // v20
+    if (inRect(p, BTN_ACH)) { state = 'ach'; beep(700, 0.06); return; }
     if (inRect(p, BTN_SHOP)) openShop('title');
     else if (inRect(p, BTN_CHARS)) { state = 'chars'; beep(700, 0.06); }
     else if (inRect(p, BTN_RANK)) { state = 'rank'; beep(700, 0.06); }   // v17
@@ -775,7 +784,8 @@ window.addEventListener('keydown', e => {
   // v7 수정: 게임 오버 때 스페이스 연타로 부활 기회 없이 재시작되던 문제 → 스페이스는 무시, R=부활 / Enter=다시
   if (e.code === 'Space' || e.code === 'ArrowUp') {
     e.preventDefault();
-    if (state !== 'dead' && state !== 'title' && state !== 'shop' && state !== 'chars' && state !== 'rank') onPointer({ x: -1, y: -1 });
+    if (state === 'daily') claimDaily();
+    else if (state !== 'dead' && state !== 'title' && state !== 'shop' && state !== 'chars' && state !== 'rank' && state !== 'help' && state !== 'ach') onPointer({ x: -1, y: -1 });
   } else if (e.code === 'KeyE') useElevator();
   else if (e.code === 'Digit1') useElevator(0);   // v16: 1·2·3 = 50·100·200m 엘리베이터
   else if (e.code === 'Digit2') useElevator(1);
@@ -788,6 +798,9 @@ window.addEventListener('keydown', e => {
   else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'rank') state = 'title';
   else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'shop') closeShop();
   else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'chars') state = 'title';
+  else if ((e.code === 'Escape' || e.code === 'Enter') && state === 'help') closeHelp();   // v20
+  else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'ach') state = 'title';
+  else if (e.code === 'Enter' && state === 'daily') claimDaily();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'playing') state = 'paused';
@@ -986,7 +999,7 @@ function update(dt) {
         if (Math.random() < 0.5) particles.push({ x: cat.x + cat.side * 12, y: cat.y + 10, vx: -cat.side * rand(10, 50), vy: rand(20, 80), life: 0.35, color: 'rgba(230,220,210,0.8)', r: rand(1.5, 3) });
         if (Math.random() < 0.12) beep(rand(160, 220), 0.04, 'sawtooth', 0.015);
       }
-      runMaxY = Math.max(runMaxY, cat.y);
+      runMaxY = Math.max(runMaxY, cat.y); checkHeightAch();   // v20
       if (ev === 'crash') {
         // v8: 1초 동안 떨어진 뒤 바닥에 쿵 → 죽음
         cat.landT = 0.4;
@@ -1014,7 +1027,7 @@ function update(dt) {
           // v10: 코인 색마다 값이 다르고, 먹는 즉시 총 코인에 저장 (창을 닫아도 안 사라짐)
           const ct = COIN_TYPES[c.t];
           c.got = true; runCoins += ct.v; bankedCoins = runCoins;
-          totalCoins += ct.v; saveNum('nyang_coins', totalCoins);
+          totalCoins += ct.v; saveNum('nyang_coins', totalCoins); addPickedCoins(ct.v);   // v20: 업적용 누적
           puff(0, c.y, 4 + ct.v / 2, ct.hi);
           floatText(0, c.y, '+' + ct.v, ct.hi);
           beep(ct.pitch, 0.07, 'square', 0.025, ct.pitch * 1.33);
@@ -1756,7 +1769,22 @@ const CHARACTERS = [
   { key: 'tiger',    name: '어흥이',   desc: '황금빛 줄무늬 호랑이',
     fur: '#e9a65c', fur2: '#c98236', belly: '#fff3e0', line: '#6e3c12', inner: '#ffd9b8', nose: '#e86a7f', paw: '#fff3e0', stripe: '#7a4a1e' },
 ];
+// v20: 그림 캐릭터로 고르면 쓰는 예전(v18) 색
+const CHAR_DRAW = {
+  cat: { desc: '오렌지 줄무늬 고양이', fur: '#ffb569', fur2: '#f08c3a', belly: '#fff5e8', line: '#9c5420', nose: '#ff7f9c', paw: '#fff5e8' },
+  dog: { desc: '귀가 축 처진 강아지', fur: '#fbe6c4', fur2: '#e9c48f', belly: '#ffffff', paw: '#ffffff', ear: '#b9773e' },
+  pig: { desc: '동글동글 분홍 돼지', fur: '#ffd0dc', fur2: '#ffa9bf', belly: '#ffe6ed', line: '#c25b7a', inner: '#ff8fae', nose: '#ff9fb9', paw: '#ff9fb9' },
+  rabbit: { desc: '귀가 긴 하얀 토끼' },
+  squirrel: { fur: '#d98b4f', fur2: '#b0632c', belly: '#ffe9cc', line: '#6b3615', inner: '#f5b98d', nose: '#4a2410', paw: '#ffe9cc' },
+  tiger: { desc: '줄무늬가 멋진 아기 호랑이', fur: '#ffab45', fur2: '#f0861f', belly: '#fffaf0', line: '#7a3d0e', paw: '#fffaf0', stripe: '#2b1a10' },
+};
+for (const c of CHARACTERS) c.draw = CHAR_DRAW[c.key];
 const CHAR_BY_KEY = Object.fromEntries(CHARACTERS.map(c => [c.key, c]));
+// v20: 지금 설정(사진/그림)에 맞는 캐릭터 정보
+function charLook(key) {
+  const base = CHAR_BY_KEY[key] || CHARACTERS[0];
+  return charStyle === 'photo' || !base.draw ? base : { ...base, ...base.draw };
+}
 
 function charEllipse(x, y, rx, ry, rot, fill, line, lw) {
   ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
@@ -1766,7 +1794,7 @@ function charEllipse(x, y, rx, ry, rot, fill, line, lw) {
 
 // o: { char, sx, sy, air, dead, blink, shoes, outfit, sword, hat }
 function drawCharFigure(o) {
-  const ch = CHAR_BY_KEY[o.char] || CHARACTERS[0];
+  const ch = charLook(o.char);   // v20: 사진/그림 설정에 맞는 색
   const t = realTime;
   ctx.save();
   ctx.scale(o.sx || 1, o.sy || 1);
@@ -1774,7 +1802,7 @@ function drawCharFigure(o) {
 
   // v18: 아이템은 이름('red', 'dress' …) 또는 { custom, color, pattern }. 예전처럼 true 를 넘기면 기본 아이템
   const dress = o.outfit === true || o.outfit === 'dress';
-  const photo = photoHeads[ch.key];   // v19: 실사 머리 (아직 못 불러왔으면 예전처럼 그림)
+  const photo = charStyle === 'photo' ? photoHeads[ch.key] : null;   // v19: 실사 머리 (v20: 그림으로 고르거나 아직 못 불러왔으면 그림)
   // ---- 뒤쪽: 망토, 꼬리 ----
   if (dress) drawCape();
   drawCharTail(ch, t);
@@ -2428,7 +2456,7 @@ function drawOverlay(title, lines, titleY) {
   ctx.fillText(title, W / 2, ty);
   ctx.fillStyle = '#fff';
   ctx.font = '18px sans-serif';
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, ty + 48 + i * 30));
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, ty + 48 + i * 30, W - 24));   // v20: 긴 줄은 폭에 맞춤
 }
 
 function drawButton(r, text, color, enabled) {
@@ -2493,20 +2521,29 @@ function drawRoulette() {
   }
 }
 
+// v20: 화면을 그린 뒤 맨 위에 업적 · 선물 알림
 function render() {
+  renderScreen();
+  drawToasts();
+  // 처음 켜면 하는 방법, 그다음 하루 한 번 선물
+  if (state === 'title' && !helpSeen) openHelp();
+  else if (state === 'title' && !dailyChecked) { dailyChecked = true; if (dailyReady()) state = 'daily'; }
+}
+function renderScreen() {
   ctx.fillStyle = '#1b1d3a';
   ctx.fillRect(0, 0, W, H);
   if (state === 'shop') { drawShop(); return; }
   if (state === 'chars') { drawCharSelect(); return; }
   if (state === 'rank') { drawRank(); return; }   // v17
+  if (state === 'help') { drawHelp(); return; }   // v20
+  if (state === 'ach') { drawAch(); return; }
   drawWorld();
-  if (state !== 'title') drawHUD();
-  if (state === 'title') {
+  if (state !== 'title' && state !== 'daily') drawHUD();
+  if (state === 'title' || state === 'daily') {
     drawOverlay('냥이 점프', [
-      '탭: 반대쪽 벽으로 점프 (탭해야 올라가요)',
-      '공중에서 탭: 더블 · 트리플 점프',
-      '1초 멈추면 미끄러져요! 떨어질 때 탭하면 살아요',
-      '100m마다 룰렛: 부활권 / 엘리베이터',
+      '탭해서 벽을 차고 위로 점프!',
+      '처음이면 오른쪽 위 ❓ 하는 방법을 봐요',
+      '업적 ' + ACHIEVEMENTS.filter(a => achDone[a.id]).length + ' / ' + ACHIEVEMENTS.length + '  ·  출석 ' + (daily.streak || 0) + '일 연속',
       '보유: 목숨 ' + items.revive + '  엘리베이터 ' + elevTotal(),
       '최고 기록 ' + best + 'm  ·  총 코인 ' + totalCoins], H * 0.24);
     // v15: 로고
@@ -2529,7 +2566,9 @@ function render() {
     drawButton(BTN_START, '게임 시작', '#f08a24', true);
     drawButton(BTN_SHOP, '🛍 상점', '#8e44c9', true);
     drawButton(BTN_CHARS, '🐾 캐릭터', '#2f9e8f', true);
-    drawButton(BTN_RANK, '🏆 리더보드', '#c9a227', true);   // v17
+    drawButton(BTN_RANK, '🏆 순위', '#c9a227', true);   // v17
+    drawButton(BTN_ACH, '🏅 업적', '#d35d8e', true);    // v20
+    drawButton(BTN_HELP, '❓ 하는 방법', '#3a8dde', true);
     // v14: 만든 사람
     ctx.save();
     ctx.font = 'bold 13px sans-serif';
@@ -2539,6 +2578,7 @@ function render() {
     ctx.fillStyle = '#fff';
     ctx.fillText(CREDIT_TEXT, W - 12, H - 14);
     ctx.restore();
+    if (state === 'daily') drawDaily();   // v20: 오늘의 선물 창
   } else if (state === 'paused') {
     drawOverlay('일시정지', ['아무 곳이나 탭하면 계속해요']);
     drawButton(BTN_PAUSE_HOME, '🏠 그만하고 홈으로', '#5a5f80', true);
@@ -2885,7 +2925,7 @@ function drawCharSelect() {
   });
 
   // 고른 캐릭터 + 지금 입은 아이템 미리보기
-  const c = CHAR_BY_KEY[selChar] || CHARACTERS[0];
+  const c = charLook(selChar);   // v20: 사진/그림 설정에 맞는 설명
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   roundRect(24, 548, W - 48, 92, 18); ctx.fill();
   ctx.save();
@@ -2897,9 +2937,13 @@ function drawCharSelect() {
   ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif';
   ctx.fillText(c.name, 128, 586);
   ctx.font = '13px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.fillText(c.desc, 128, 608);
-  ctx.fillText('지금 입은 아이템과 함께 보여요', 128, 627);
+  ctx.fillText(c.desc, 128, 608, BTN_STYLE.x - 136);
+  ctx.fillText('입은 아이템과 함께', 128, 627, BTN_STYLE.x - 136);
   ctx.textAlign = 'center';
+  // v20: 사진 / 그림 캐릭터 고르기
+  drawButton(BTN_STYLE, charStyle === 'photo' ? '📷 사진' : '✏️ 그림', charStyle === 'photo' ? '#2f80ed' : '#e67e22', true);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '10px sans-serif';
+  ctx.fillText('눌러서 바꾸기', BTN_STYLE.x + BTN_STYLE.w / 2, BTN_STYLE.y + BTN_STYLE.h + 12);
   drawButton(BTN_BACK, '← 돌아가기', '#5a5f80', true);
 }
 
@@ -2941,7 +2985,7 @@ function wsPay() {
     beep(200, 0.15, 'square', 0.04);
     return false;
   }
-  totalCoins -= CUSTOM_PRICE; saveNum('nyang_coins', totalCoins);
+  totalCoins -= CUSTOM_PRICE; saveNum('nyang_coins', totalCoins); unlockAch('shop');
   beep(880, 0.1, 'triangle', 0.06); setTimeout(() => beep(1320, 0.2, 'triangle', 0.06), 100);
   return true;
 }
@@ -3021,6 +3065,242 @@ function drawWorkshopPreview() {
       : { custom: true, color: ['#ff6b8b', '#ffb84d', '#5fd38a', '#4fa3ff', '#b46bff'][Math.floor(realTime * 1.5) % 5], pattern: 'none' };
     drawCharFigure(look);
   } finally { ctx = main; }
+}
+
+// ================= v20: 하는 방법 · 사진/그림 캐릭터 · 매일 선물 · 업적 =================
+
+// ---------- 하는 방법 ----------
+const BTN_HELP = { x: W - 124, y: 12, w: 112, h: 34 };
+let helpSeen = loadNum('nyang_help_seen') === 1;
+function openHelp() { helpReturn = state; state = 'help'; beep(700, 0.06); }
+let helpReturn = 'title';
+function closeHelp() {
+  state = helpReturn === 'help' ? 'title' : helpReturn;
+  if (!helpSeen) { helpSeen = true; saveNum('nyang_help_seen', 1); }
+  beep(500, 0.05);
+}
+const HELP_ROWS = [
+  { t: '탭하면 반대쪽 벽으로 점프!', d: '탭해야만 올라가요. 많이 탭할수록 높이 올라가요', icon: 'jump' },
+  { t: '공중에서 또 탭 → 더블 · 트리플', d: '벽에 닿기 전까지 3번 뛸 수 있어요 (아래 점 = 남은 점프)', icon: 'air' },
+  { t: '가만히 있으면 미끄러져요', d: '1초 멈추면 "!" → 미끄러짐. 떨어질 때 탭하면 살아요', icon: 'slip' },
+  { t: '가시 공 · 주먹 · 벽 고양이 피하기', d: '200m부터는 순간이동 공과 펀치 장갑도 나와요', icon: 'spike' },
+  { t: '코인 모아서 꾸미기', d: '상점에서 신발 · 옷 · 칼 · 모자 · 목숨을 사요', icon: 'coin' },
+  { t: '100m마다 룰렛 · 엘리베이터', d: '부활권이나 엘리베이터가 나와요. 엘리베이터 버튼 = 위로 슝!', icon: 'elev' },
+];
+function drawHelp() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#24406e'); g.addColorStop(1, '#2b2a5e');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd36b'; ctx.font = 'bold 32px sans-serif';
+  ctx.fillText('❓ 하는 방법', W / 2, 58);
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '14px sans-serif';
+  ctx.fillText(helpSeen ? '언제든 첫 화면 ❓ 버튼으로 다시 볼 수 있어요' : '처음 왔구나! 이것만 알면 바로 할 수 있어요', W / 2, 86, W - 20);
+  HELP_ROWS.forEach((r, i) => {
+    const x = 18, y = 104 + i * 88, w = W - 36, h = 78;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(x, y, w, h, 16); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; roundRect(x + 8, y + 8, 62, 62, 12); ctx.fill();
+    ctx.save();
+    ctx.beginPath(); roundRect(x + 8, y + 8, 62, 62, 12); ctx.clip();
+    drawHelpIcon(r.icon, x + 39, y + 39);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 17px sans-serif';
+    ctx.fillText((i + 1) + '. ' + r.t, x + 82, y + 32, w - 92);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '12.5px sans-serif';
+    wrapText(r.d, x + 82, y + 54, w - 94, 16);
+    ctx.textAlign = 'center';
+  });
+  drawButton(BTN_BACK, helpSeen ? '← 돌아가기' : '알겠어요!', helpSeen ? '#5a5f80' : '#f08a24', true);
+}
+function drawHelpIcon(kind, cx, cy) {
+  const t = realTime;
+  if (kind === 'jump' || kind === 'air' || kind === 'slip') {
+    // 작은 벽 두 개 + 캐릭터
+    ctx.fillStyle = '#a5533b'; ctx.fillRect(cx - 31, cy - 31, 8, 62); ctx.fillRect(cx + 23, cy - 31, 8, 62);
+    let px, py, rot = 0;
+    if (kind === 'jump') { const p = (t * 0.8) % 1; px = lerp(-14, 14, p); py = 14 - Math.sin(p * Math.PI) * 22 - p * 8; }
+    else if (kind === 'air') { const p = (t * 0.9) % 1; px = lerp(-14, 6, p); py = 12 - p * 34; rot = p * Math.PI * 2; }
+    else { const p = (t * 0.6) % 1; px = 14; py = -10 + Math.max(0, p - 0.4) * 50; }
+    ctx.save(); ctx.translate(cx + px, cy + py); ctx.rotate(rot); ctx.scale(0.62, 0.62);
+    drawCharFigure({ char: selChar, air: kind !== 'slip' });
+    ctx.restore();
+    if (kind === 'air') { ctx.fillStyle = '#ffd34d'; for (let i = 0; i < 2; i++) { ctx.beginPath(); ctx.arc(cx - 10 + i * 9, cy + 26, 3, 0, Math.PI * 2); ctx.fill(); } }
+    if (kind === 'slip' && (t * 0.6) % 1 > 0.25) { ctx.fillStyle = '#ff4d4d'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', cx, cy - 14); }
+    if (kind === 'jump') { ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('👆', cx, cy + 28); }
+  } else if (kind === 'spike') {
+    const gt = gameTime; gameTime = t; drawSpikeBall(cx, cy, 16); gameTime = gt;
+  } else if (kind === 'coin') {
+    drawCoin(cx - 10, cy + 4 + Math.sin(t * 3) * 3, COIN_TYPES[0]);
+    drawCoin(cx + 12, cy - 6 + Math.sin(t * 3 + 1) * 3, COIN_TYPES[COIN_TYPES.length - 1]);
+  } else if (kind === 'elev') {
+    drawElevIcon(cx, cy + Math.sin(t * 3) * 4, 1.6, '#2f80ed');
+  }
+}
+
+// ---------- 사진 / 그림 캐릭터 ----------
+let charStyle = 'photo';
+try { charStyle = localStorage.getItem('nyang_charstyle') || 'photo'; } catch (e) {}
+const BTN_STYLE = { x: W - 136, y: 572, w: 104, h: 44 };
+function toggleCharStyle() {
+  charStyle = charStyle === 'photo' ? 'draw' : 'photo';
+  try { localStorage.setItem('nyang_charstyle', charStyle); } catch (e) {}
+  beep(charStyle === 'photo' ? 990 : 760, 0.08, 'triangle', 0.05);
+}
+
+// ---------- 매일 선물 ----------
+const DAILY_COINS = [10, 15, 20, 25, 30, 40, 60];   // 연속 1일째 ~ 7일째 (7일 넘어도 60)
+let daily = loadJSON('nyang_daily', { last: '', streak: 0 });
+let dailyChecked = false;
+const BTN_DAILY = { x: W / 2 - 100, y: H * 0.2 + 276, w: 200, h: 54 };
+function dayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function dailyReady() { return daily.last !== dayKey(new Date()); }
+function dailyNextStreak() {
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  return daily.last === dayKey(y) ? daily.streak + 1 : 1;
+}
+function claimDaily() {
+  if (!dailyReady()) { state = 'title'; return; }
+  const s = dailyNextStreak();
+  const c = DAILY_COINS[Math.min(s, 7) - 1];
+  daily = { last: dayKey(new Date()), streak: s }; saveJSON('nyang_daily', daily);
+  totalCoins += c; saveNum('nyang_coins', totalCoins);
+  beep(880, 0.1, 'triangle', 0.06); setTimeout(() => beep(1175, 0.1, 'triangle', 0.06), 100); setTimeout(() => beep(1568, 0.2, 'triangle', 0.06), 200);
+  toast('🎁 오늘의 선물 +' + c + ' 코인!');
+  if (s >= 7) unlockAch('daily7');
+  state = 'title';
+}
+function drawDaily() {
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+  const x = 22, y = H * 0.2, w = W - 44, h = 360;
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, '#fff3c4'); g.addColorStop(1, '#ffd36b');
+  ctx.fillStyle = g; roundRect(x, y, w, h, 24); ctx.fill();
+  ctx.strokeStyle = '#ffb400'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 50px sans-serif'; ctx.fillText('🎁', W / 2, y + 66 + Math.sin(realTime * 4) * 3);
+  ctx.fillStyle = '#5a3a00'; ctx.font = 'bold 28px sans-serif'; ctx.fillText('오늘의 선물', W / 2, y + 110);
+  const s = dailyNextStreak();
+  ctx.font = '14px sans-serif'; ctx.fillStyle = '#7a5a10';
+  ctx.fillText('매일 오면 선물이 커져요! 지금 ' + s + '일 연속', W / 2, y + 136);
+  // 7일 칸
+  const bw = 44, gap = 4, bx0 = W / 2 - (bw * 7 + gap * 6) / 2;
+  for (let i = 0; i < 7; i++) {
+    const bx = bx0 + i * (bw + gap), by = y + 156, today = i === Math.min(s, 7) - 1, done = i < Math.min(s, 7) - 1;
+    ctx.fillStyle = today ? '#f08a24' : done ? '#c9a227' : 'rgba(255,255,255,0.7)';
+    roundRect(bx, by, bw, 64, 10); ctx.fill();
+    if (today) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = today || done ? '#fff' : '#7a5a10';
+    ctx.font = 'bold 11px sans-serif'; ctx.fillText((i + 1) + '일', bx + bw / 2, by + 16);
+    ctx.font = done ? 'bold 18px sans-serif' : 'bold 14px sans-serif';
+    ctx.fillText(done ? '✓' : String(DAILY_COINS[i]), bx + bw / 2, by + 40);
+    if (!done) { ctx.font = '10px sans-serif'; ctx.fillText('코인', bx + bw / 2, by + 55); }
+  }
+  ctx.fillStyle = '#5a3a00'; ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('+' + DAILY_COINS[Math.min(s, 7) - 1] + ' 코인', W / 2, y + 254);
+  drawButton(BTN_DAILY, '받기!', '#e0567f', true);
+}
+
+// ---------- 업적 ----------
+const ACHIEVEMENTS = [
+  { id: 'm50',     icon: '👣', name: '첫 걸음',      desc: '50m 올라가기',          coin: 10 },
+  { id: 'm100',    icon: '🎡', name: '100m 돌파',    desc: '100m 올라가기',         coin: 20 },
+  { id: 'm200',    icon: '☁️', name: '구름 위로',    desc: '200m 올라가기',         coin: 40 },
+  { id: 'm400',    icon: '🌇', name: '노을 탐험가',  desc: '400m 올라가기',         coin: 70 },
+  { id: 'm600',    icon: '🚀', name: '우주 비행사',  desc: '600m 올라가기',         coin: 100 },
+  { id: 'm1000',   icon: '👑', name: '전설의 점퍼',  desc: '1000m 올라가기',        coin: 200 },
+  { id: 'triple',  icon: '🌀', name: '빙글빙글',     desc: '트리플 점프 하기',      coin: 10 },
+  { id: 'coin100', icon: '🪙', name: '코인 모으기',  desc: '코인 모두 100개 줍기',  coin: 20 },
+  { id: 'coin1000',icon: '💰', name: '부자 냥이',    desc: '코인 모두 1000개 줍기', coin: 80 },
+  { id: 'shop',    icon: '🛍', name: '첫 쇼핑',      desc: '상점에서 처음 사기',    coin: 10 },
+  { id: 'allchar', icon: '🐾', name: '모두 친구',    desc: '6 캐릭터로 다 해 보기', coin: 50 },
+  { id: 'daily7',  icon: '📅', name: '7일 출석',     desc: '7일 연속 선물 받기',    coin: 70 },
+];
+const ACH_M = { m50: 50, m100: 100, m200: 200, m400: 400, m600: 600, m1000: 1000 };
+let achDone = loadJSON('nyang_ach', {});            // { id: 날짜 }
+let stats = loadJSON('nyang_stats', { coins: 0, chars: [] });   // 주운 코인 누적, 해 본 캐릭터
+function saveStats() { saveJSON('nyang_stats', stats); }
+function unlockAch(id) {
+  if (achDone[id]) return;
+  const a = ACHIEVEMENTS.find(x => x.id === id); if (!a) return;
+  achDone[id] = Date.now(); saveJSON('nyang_ach', achDone);
+  totalCoins += a.coin; saveNum('nyang_coins', totalCoins);
+  toast('🏅 업적 달성! ' + a.name + '  +' + a.coin + ' 코인');
+  beep(1046, 0.08, 'triangle', 0.05); setTimeout(() => beep(1318, 0.08, 'triangle', 0.05), 90); setTimeout(() => beep(1568, 0.16, 'triangle', 0.05), 180);
+}
+function checkHeightAch() {
+  const m = Math.floor(runMaxY / PX_PER_M);
+  for (const id in ACH_M) if (m >= ACH_M[id] && !achDone[id]) unlockAch(id);
+}
+function addPickedCoins(v) {
+  stats.coins += v; saveStats();
+  if (stats.coins >= 100) unlockAch('coin100');
+  if (stats.coins >= 1000) unlockAch('coin1000');
+}
+function notePlayedChar() {
+  if (!stats.chars.includes(selChar)) { stats.chars.push(selChar); saveStats(); }
+  if (CHARACTERS.every(c => stats.chars.includes(c.key))) unlockAch('allchar');
+}
+function achCardRect(i) { return { x: 14 + (i % 2) * 200, y: 116 + Math.floor(i / 2) * 82, w: 192, h: 74 }; }
+function drawAch() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#3a2160'); g.addColorStop(1, '#1d1d3f');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd36b'; ctx.font = 'bold 32px sans-serif';
+  ctx.fillText('🏅 업적', W / 2, 58);
+  const n = ACHIEVEMENTS.filter(a => achDone[a.id]).length;
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = '14px sans-serif';
+  ctx.fillText(n + ' / ' + ACHIEVEMENTS.length + ' 달성 · 달성하면 코인을 바로 받아요', W / 2, 86, W - 20);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'; roundRect(40, 96, W - 80, 8, 4); ctx.fill();
+  ctx.fillStyle = '#ffd34d'; roundRect(40, 96, (W - 80) * n / ACHIEVEMENTS.length, 8, 4); ctx.fill();
+  ACHIEVEMENTS.forEach((a, i) => {
+    const r = achCardRect(i), ok = !!achDone[a.id];
+    ctx.fillStyle = ok ? 'rgba(255,211,77,0.9)' : 'rgba(255,255,255,0.1)';
+    roundRect(r.x, r.y, r.w, r.h, 14); ctx.fill();
+    ctx.strokeStyle = ok ? '#fff3c4' : 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.globalAlpha = ok ? 1 : 0.45;
+    ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(a.icon, r.x + 30, r.y + 47);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = ok ? '#3a2600' : '#fff'; ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(a.name, r.x + 56, r.y + 26, r.w - 62);
+    ctx.fillStyle = ok ? 'rgba(58,38,0,0.8)' : 'rgba(255,255,255,0.7)'; ctx.font = '11.5px sans-serif';
+    ctx.fillText(a.desc, r.x + 56, r.y + 45, r.w - 62);
+    // 진행 정도
+    let prog = '';
+    if (!ok && ACH_M[a.id]) prog = '최고 ' + Math.min(best, ACH_M[a.id]) + ' / ' + ACH_M[a.id] + 'm';
+    else if (!ok && a.id.startsWith('coin')) prog = Math.min(stats.coins, a.id === 'coin100' ? 100 : 1000) + ' / ' + (a.id === 'coin100' ? 100 : 1000);
+    else if (!ok && a.id === 'allchar') prog = stats.chars.length + ' / 6';
+    else if (!ok && a.id === 'daily7') prog = (daily.streak || 0) + ' / 7일';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillStyle = ok ? '#7a4a00' : '#ffd36b';
+    ctx.fillText(ok ? '✓ 달성 · +' + a.coin + '코인' : '🪙 ' + a.coin + (prog ? '  ·  ' + prog : ''), r.x + 56, r.y + 63, r.w - 62);
+    ctx.textAlign = 'center';
+  });
+  drawButton(BTN_BACK, '← 돌아가기', '#5a5f80', true);
+}
+
+// ---------- 알림 (업적 · 선물) ----------
+let toasts = [];
+function toast(text) { toasts.push({ text, t: 0 }); }
+function drawToasts() {
+  if (!toasts.length) return;
+  const tt = toasts[0];
+  tt.t += frameDt;
+  const life = 2.6, k = Math.min(1, tt.t / 0.25, (life - tt.t) / 0.3);
+  if (tt.t > life) { toasts.shift(); return; }
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, k);
+  ctx.font = 'bold 16px sans-serif';
+  const w = Math.min(W - 24, ctx.measureText(tt.text).width + 36), y = 108 + (1 - k) * -20;
+  ctx.fillStyle = 'rgba(40,20,70,0.92)'; roundRect(W / 2 - w / 2, y, w, 40, 20); ctx.fill();
+  ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+  ctx.fillText(tt.text, W / 2, y + 26, w - 20);
+  ctx.restore();
 }
 
 // ---------------- 사진 출처 (v19) ----------------
