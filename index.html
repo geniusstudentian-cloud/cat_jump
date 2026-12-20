@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>냥이 점프 v20</title>
+<title>냥이 점프 v21</title>
 <!-- v15: PWA (앱으로 설치) -->
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1b1d3a">
@@ -107,7 +107,8 @@ const BRICK_SRC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAUEBA
 </script>
 <script>
 // ============================================================
-//  냥이 점프 v20
+//  냥이 점프 v21
+//  v21: 부딪혀 죽으면 톡 튕겨 나가서 빙글빙글 돌며 바닥으로 떨어짐 (떨어지는 걸 본 뒤 게임 오버 창)
 //  v20: 하는 방법 화면(처음엔 자동) · 캐릭터 사진/그림 고르기 · 매일 선물(7일 연속 보너스) · 업적 12개(달성하면 코인)
 //  v19: 캐릭터 머리를 실제 동물 사진으로 (배경을 빼고 모양대로 오림, 사진은 모두 CC0 — 맨 아래 '사진 출처')
 //       양옆 벽을 실사 벽돌로 (ambientCG Bricks085, CC0). 구간 색은 벽돌 위에 살짝 덧칠해서 그대로 구분됨
@@ -140,6 +141,7 @@ const BRICK_SRC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAUEBA
 // ============================================================
 
 const W = 420, H = 740;
+const DEAD_UI_T = 0.9;   // v21: 죽은 뒤 이 시간이 지나면 게임 오버 창 (떨어지는 걸 먼저 보여 줌)
 const SHOW_DEBUG = false;   // v19: true 로 바꾸면 왼쪽 아래에 구간 · 속도 정보가 보임
 const canvas = document.getElementById('game');
 let ctx = canvas.getContext('2d');   // v18: let — 꾸미기 공방 미리보기 캔버스에 잠깐 바꿔서 그림
@@ -760,7 +762,7 @@ function onPointer(p) {
   // v7 수정: 연타 중이어도 당첨 결과를 볼 수 있게 0.5초 동안은 닫히지 않음
   if (state === 'roulette') { if (roul.done && roul.showT > 0.5) closeRoulette(); return; }
   if (state === 'dead') {
-    if (deadTimer < 0.6) return;
+    if (deadTimer < DEAD_UI_T + 0.1) return;
     if (items.revive > 0 && inRect(p, BTN_REVIVE)) revive();
     else if (inRect(p, BTN_AGAIN)) startGame();
     else if (inRect(p, BTN_RESTART)) goHome();
@@ -792,8 +794,8 @@ window.addEventListener('keydown', e => {
   else if (e.code === 'Digit3') useElevator(2);
   else if ((e.code === 'KeyP' || e.code === 'Escape') && (state === 'playing' || state === 'paused')) { if (state === 'playing') state = 'paused'; else if (state === 'paused') resumePlay(); }
   else if (e.code === 'KeyM') { muted = !muted; saveNum('nyang_muted', muted ? 1 : 0); }
-  else if (e.code === 'KeyR' && state === 'dead' && deadTimer > 0.6) revive();
-  else if (e.code === 'Enter' && state === 'dead' && deadTimer > 0.6) goHome();
+  else if (e.code === 'KeyR' && state === 'dead' && deadTimer > DEAD_UI_T + 0.1) revive();
+  else if (e.code === 'Enter' && state === 'dead' && deadTimer > DEAD_UI_T + 0.1) goHome();
   else if (e.code === 'Enter' && state === 'title') openNick();   // v17: 닉네임부터
   else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'rank') state = 'title';
   else if ((e.code === 'Escape' || e.code === 'Backspace') && state === 'shop') closeShop();
@@ -934,6 +936,11 @@ function die(reason) {
   state = 'dead'; deadTimer = 0; shakeT = 0.35;
   deathReason = reason || 'hit';
   deathY = cat.y;
+  // v21: 부딪히면 살짝 튀어 올랐다가 빙글빙글 바닥으로 떨어짐 (바닥에 쿵은 그 자리에 납작)
+  if (deathReason !== 'fall') {
+    cat.falling = true; cat.fallV = -420; cat.air = true; cat.arc = null;
+    setTimeout(() => { if (state === 'dead') beep(620, 0.55, 'sine', 0.04, 140); }, 150);   // 슝~
+  }
   // v17: 1~5등 안이면 리더보드에 자동 등록
   runMaxY = Math.max(runMaxY, cat.y);
   lbResult = recordScore(runBestM());
@@ -1072,11 +1079,11 @@ function update(dt) {
     }
   } else if (state === 'dead') {
     deadTimer += dt;
-    if (cat.falling) {
+    if (cat.falling && cat.y > camY - 1200) {   // v21: 화면 아래로 사라질 때까지 떨어짐
       cat.fallV += 1800 * dt;
       cat.y -= cat.fallV * dt;
       cat.x *= 1 - dt * 1.5;
-      cat.spin += dt * 4;
+      cat.spin += dt * 7 * (cat.side > 0 ? -1 : 1);
     } else if (deathReason !== 'fall') {
       cat.spin += dt * 10;    // 부딪혀 죽으면 빙글빙글 (바닥에 쿵은 그 자리에 납작)
     }
@@ -2584,7 +2591,7 @@ function renderScreen() {
     drawButton(BTN_PAUSE_HOME, '🏠 그만하고 홈으로', '#5a5f80', true);
   } else if (state === 'roulette') {
     drawRoulette();
-  } else if (state === 'dead' && deadTimer > 0.5) {
+  } else if (state === 'dead' && deadTimer > DEAD_UI_T) {
     const m = runBestM();
     drawOverlay(deathReason === 'fall' ? '바닥에 쿵!' : '게임 오버',
       [m + ' m', newBest ? '🎉 신기록! 최고 기록 ' + best + ' m' : '최고 기록 ' + best + ' m', '이번 판 +' + runCoins + ' 코인  ·  총 ' + totalCoins], H * 0.22);
@@ -3295,7 +3302,7 @@ function drawToasts() {
   ctx.save();
   ctx.globalAlpha = Math.max(0, k);
   ctx.font = 'bold 16px sans-serif';
-  const w = Math.min(W - 24, ctx.measureText(tt.text).width + 36), y = 108 + (1 - k) * -20;
+  const w = Math.min(W - 24, ctx.measureText(tt.text).width + 36), y = (state === 'dead' ? H - 70 : 108) + (1 - k) * -20;   // v21: 게임 오버 땐 아래쪽에
   ctx.fillStyle = 'rgba(40,20,70,0.92)'; roundRect(W / 2 - w / 2, y, w, 40, 20); ctx.fill();
   ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
